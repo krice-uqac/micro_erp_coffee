@@ -2,59 +2,54 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select, join
 
 from app.db import get_session
-from app.models import Inventory, Ingredient
+from app.models import Inventory
 from app.schemas import InventoryRead, ReceiveRequest, ReserveRequest
 from app.cache import (
     get_inventory_from_cache,
     set_inventory_cache,
 )
 from app.celery_app import celery_app
+from app.catalog_client import get_ingredient, CatalogError
 
 router = APIRouter()
 
 
 @router.get("/{ing_id}", response_model=InventoryRead)
 def get_inventory(ing_id: str):
-    # Try cache first
+    # Cache first
     cached = get_inventory_from_cache(ing_id)
     if cached:
-        return InventoryRead(**cached)
+        return InventoryRead.model_validate(cached)
 
-    # Fallback to DB
-    from app.db import get_session  # local import to avoid circular in some tools
-    
     with get_session() as session:
-        stmt = (
-            select(
-                Inventory.inv_id,
-                Inventory.ing_id,
-                Inventory.quantity,
-                Inventory.avg_unit_cost,
-                Ingredient.ing_name,           # 👈 description
-            )
-            .select_from(
-                join(Inventory, Ingredient, Inventory.ing_id == Ingredient.ing_id)
-            )
-            .where(Inventory.ing_id == ing_id)
-        )
+        inv = session.execute(
+            select(Inventory).where(Inventory.ing_id == ing_id)
+        ).scalar_one_or_none()
 
-        row = session.execute(stmt).fetchone()
-
-        if row is None:
+        if inv is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"No inventory record for ing_id={ing_id}",
             )
 
-        # Convert SQL row to dict
+        # Get ingredient metadata from Catalog
+        try:
+            ing_meta = get_ingredient(ing_id)
+        except CatalogError:
+            ing_name = ing_id  # fallback
+        else:
+            if not ing_meta:
+                ing_name = ing_id
+            else:
+                ing_name = ing_meta["ing_name"]
+
         result = InventoryRead(
-            ing_id=row.ing_id,
-            ing_name=row.ing_name,
-            quantity=row.quantity,
-            avg_unit_cost=row.avg_unit_cost,
+            ing_id=inv.ing_id,
+            ing_name=ing_name,
+            quantity=inv.quantity,
+            avg_unit_cost=inv.avg_unit_cost,
         )
 
-        # Cache result
         set_inventory_cache(ing_id, result.model_dump())
         return result
 
@@ -70,6 +65,7 @@ def receive_stock(payload: ReceiveRequest):
     )
     return {"task_id": task.id, "status": "QUEUED"}
 
+
 @router.post("/reserve", status_code=status.HTTP_202_ACCEPTED)
 def reserve_stock(payload: ReserveRequest):
     """
@@ -81,4 +77,3 @@ def reserve_stock(payload: ReserveRequest):
         args=[payload.model_dump()],
     )
     return {"task_id": task.id, "status": "QUEUED"}
-

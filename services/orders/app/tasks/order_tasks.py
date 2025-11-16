@@ -1,77 +1,15 @@
 from typing import Dict, Any, List
+from decimal import Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 
 from app.celery_app import celery_app
 from app.db import get_session
-from app.models import Order, Item, Recipe
+from app.models import Order
 from app.cache import invalidate_order_cache
 from app.inventory_client import reserve_inventory, InventoryReservationError
+from app.catalog_client import get_items, get_recipes_for_skus, CatalogError
 
-
-@celery_app.task(name="app.tasks.order_tasks.place_order")
-def place_order(payload: Dict[str, Any]):
-    """
-    Payload:
-    {
-      "order_id": "ORD-...",
-      "cust_name": "...",
-      "in_or_out": "IN",
-      "lines": [
-        { "item_id": "CF001", "quantity": 2 },
-        ...
-      ]
-    }
-
-    This task:
-    - Validates items exist.
-    - Inserts one row per line into orders table.
-    - (Optionally later) could call inventory service to reserve stock.
-    """
-    from app.db import get_session  # local import for Celery friendliness
-
-    order_id: str = payload["order_id"]
-    cust_name: str = payload["cust_name"]
-    in_or_out: str = payload["in_or_out"]
-    lines: List[Dict[str, Any]] = payload["lines"]
-
-    if not lines:
-        # nothing to do; could raise instead
-        return
-
-    with get_session() as session:
-        # Simple validation: check all items exist
-        item_ids = {line["item_id"] for line in lines}
-        if item_ids:
-            items_in_db = (
-                session.execute(
-                    select(Item.item_id).where(Item.item_id.in_(item_ids))
-                )
-                .scalars()
-                .all()
-            )
-            missing = item_ids - set(items_in_db)
-            if missing:
-                # in a real system, you'd handle this more gracefully and persist failure
-                raise ValueError(f"Unknown item_id(s): {', '.join(sorted(missing))}")
-
-        # Insert one row per order line
-        for line in lines:
-            session.add(
-                Order(
-                    order_id=order_id,
-                    item_id=line["item_id"],
-                    quantity=int(line["quantity"]),
-                    cust_name=cust_name,
-                    in_or_out=in_or_out,
-                    # created_at defaults to now()
-                )
-            )
-        # commit via context manager
-
-    # Invalidate cache (if any previous view of that order existed)
-    invalidate_order_cache(order_id)
-    
 
 @celery_app.task(name="app.tasks.order_tasks.place_order")
 def place_order(payload: Dict[str, Any]):
@@ -88,14 +26,13 @@ def place_order(payload: Dict[str, Any]):
     }
 
     Steps:
-    1) Validate items exist.
-    2) Insert one row per line in coffee.orders (status defaults to PENDING).
-    3) Use recipe table to compute ingredient requirements.
-    4) Call inventory service to reserve ingredients.
-    5) On success -> mark order status CONFIRMED.
-       On failure -> mark order status OUT_OF_STOCK and re-raise.
+    1) Validate items via Catalog.
+    2) Insert order rows (status=PENDING).
+    3) Get recipes via Catalog (sku -> ingredients).
+    4) Compute ingredient requirements and call Inventory to reserve.
+    5) On success: status=CONFIRMED; on failure: status=OUT_OF_STOCK.
     """
-    from app.db import get_session  # local import for Celery friendliness
+    from app.db import get_session  # for Celery pickling
 
     order_id: str = payload["order_id"]
     cust_name: str = payload["cust_name"]
@@ -105,29 +42,20 @@ def place_order(payload: Dict[str, Any]):
     if not lines:
         return
 
-    # -------------------------------
-    # 1 & 2: Validate and insert rows
-    # -------------------------------
+    # 1) Validate items and get catalog metadata
+    item_ids = sorted({line["item_id"] for line in lines})
+    try:
+        items_map = get_items(item_ids)
+    except CatalogError as exc:
+        # fail early; nothing persisted yet
+        raise exc
+
+    missing = set(item_ids) - set(items_map.keys())
+    if missing:
+        raise ValueError(f"Unknown item_id(s) in Catalog: {', '.join(sorted(missing))}")
+
+    # 2) Insert order rows with status=PENDING
     with get_session() as session:
-        item_ids = {line["item_id"] for line in lines}
-
-        # Fetch items (to also get SKU for recipe lookup)
-        items: List[Item] = (
-            session.execute(
-                select(Item).where(Item.item_id.in_(item_ids))
-            )
-            .scalars()
-            .all()
-        )
-        found_item_ids = {it.item_id for it in items}
-        missing = item_ids - found_item_ids
-        if missing:
-            raise ValueError(f"Unknown item_id(s): {', '.join(sorted(missing))}")
-
-        # Map item_id -> sku
-        sku_by_item: Dict[str, str] = {it.item_id: it.sku for it in items}
-
-        # Insert order rows (status=PENDING default)
         for line in lines:
             session.add(
                 Order(
@@ -136,58 +64,53 @@ def place_order(payload: Dict[str, Any]):
                     quantity=int(line["quantity"]),
                     cust_name=cust_name,
                     in_or_out=in_or_out,
-                    # created_at default, status default=PENDING
                 )
             )
         # commit via context manager
 
-    # -------------------------------------
-    # 3: Compute ingredients via recipe
-    # -------------------------------------
-    # Need a new session to read recipe
-    with get_session() as session:
-        skus = list({sku_by_item[it_id] for it_id in sku_by_item})
-
-        recipes: List[Recipe] = (
+    # 3) Get recipes for the SKUs of the items
+    skus = sorted({items_map[it_id]["sku"] for it_id in item_ids})
+    try:
+        recipe_rows = get_recipes_for_skus(skus)
+    except CatalogError as exc:
+        # If we can't get recipes, mark OUT_OF_STOCK (or some error)
+        with get_session() as session:
             session.execute(
-                select(Recipe).where(Recipe.recipe_id.in_(skus))
+                update(Order)
+                .where(Order.order_id == order_id)
+                .values(status="OUT_OF_STOCK")
             )
-            .scalars()
-            .all()
-        )
+        invalidate_order_cache(order_id)
+        raise exc
 
-        # Map recipe_id (sku) -> list of its recipe rows
-        recipe_rows_by_sku: Dict[str, List[Recipe]] = {}
-        for r in recipes:
-            recipe_rows_by_sku.setdefault(r.recipe_id, []).append(r)
+    # Map sku -> list of its recipe rows
+    recipes_by_sku: Dict[str, List[Dict[str, Any]]] = {}
+    for r in recipe_rows:
+        recipes_by_sku.setdefault(r["recipe_id"], []).append(r)
 
-        # Aggregate ingredient usage for the full order
-        ingredient_totals: Dict[str, int] = {}
+    # 4) Aggregate ingredients for the whole order
+    ingredient_totals: Dict[str, int] = {}
 
-        for line in lines:
-            item_id = line["item_id"]
-            qty_items = int(line["quantity"])
-            sku = sku_by_item[item_id]
+    for line in lines:
+        item_id = line["item_id"]
+        qty_items = int(line["quantity"])
+        sku = items_map[item_id]["sku"]
 
-            recipe_rows = recipe_rows_by_sku.get(sku, [])
-            if not recipe_rows:
-                # No recipe defined -> treat as no ingredient usage
-                # or raise, depending on your business rule
-                continue
+        rows_for_sku = recipes_by_sku.get(sku, [])
+        # If no recipe: treat as requiring no ingredients
+        for r in rows_for_sku:
+            ing_id = r["ing_id"]
+            per_item_qty = int(r["quantity"])
+            total_for_line = qty_items * per_item_qty
+            ingredient_totals[ing_id] = ingredient_totals.get(ing_id, 0) + total_for_line
 
-            for r in recipe_rows:
-                # r.quantity = ingredient units per one item
-                ing_qty = qty_items * int(r.quantity)
-                ingredient_totals[r.ing_id] = ingredient_totals.get(r.ing_id, 0) + ing_qty
-
-    # Build ingredient lines for inventory
-    ingredient_lines: List[Dict[str, Any]] = [
+    ingredient_lines = [
         {"ing_id": ing_id, "quantity": qty}
         for ing_id, qty in ingredient_totals.items()
         if qty > 0
     ]
 
-    # If no ingredients, you may treat order as confirmed without reservation
+    # If no ingredients, treat as auto-confirmed
     if not ingredient_lines:
         with get_session() as session:
             session.execute(
@@ -198,13 +121,10 @@ def place_order(payload: Dict[str, Any]):
         invalidate_order_cache(order_id)
         return
 
-    # -------------------------------------
-    # 4 & 5: Call inventory service + compensate
-    # -------------------------------------
+    # Call Inventory to reserve ingredients
     try:
         reserve_inventory(order_id=order_id, ingredient_lines=ingredient_lines)
     except InventoryReservationError as exc:
-        # Set order status to OUT_OF_STOCK on failure
         with get_session() as session:
             session.execute(
                 update(Order)
@@ -212,10 +132,8 @@ def place_order(payload: Dict[str, Any]):
                 .values(status="OUT_OF_STOCK")
             )
         invalidate_order_cache(order_id)
-        # Re-raise so Celery logs and/or retries depending on your config
         raise exc
     else:
-        # Reservation OK -> mark order CONFIRMED
         with get_session() as session:
             session.execute(
                 update(Order)

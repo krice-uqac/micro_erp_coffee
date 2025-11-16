@@ -32,7 +32,9 @@ def reserve_inventory(order_id: str, ingredient_lines: List[Dict[str, Any]]) -> 
     try:
         resp = requests.post(url, json=payload, timeout=5)
     except requests.RequestException as exc:
-        raise InventoryReservationError(f"Error calling inventory service: {exc}") from exc
+        raise InventoryReservationError(
+            f"Error calling inventory service: {exc}"
+        ) from exc
 
     if resp.status_code >= 400:
         raise InventoryReservationError(

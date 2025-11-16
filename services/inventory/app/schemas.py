@@ -13,7 +13,7 @@ class InventoryBase(BaseModel):
 
 class InventoryRead(InventoryBase):
     model_config = ConfigDict(from_attributes=True)
-    
+
     ing_id: str
     ing_name: str
     quantity: int
@@ -70,14 +70,16 @@ class PurchaseOrderRead(BaseModel):
     status: str
     currency: str
     lines: List[PurchaseOrderLineRead]
-    
+
+
 ## Reserve Inventory
 class ReserveLine(BaseModel):
     ing_id: str
     quantity: int = Field(..., gt=0)
     ref_type: Optional[str] = None
     ref_id: Optional[str] = None
-    
+
+
 class ReserveRequest(BaseModel):
     order_id: str
     lines: List[ReserveLine]

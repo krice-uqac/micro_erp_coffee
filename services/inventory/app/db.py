@@ -8,8 +8,8 @@ from .config import settings
 Base = declarative_base()
 
 engine = create_engine(
-    settings.database_url, 
-    pool_pre_ping=True, 
+    settings.database_url,
+    pool_pre_ping=True,
     future=True,
     connect_args={"options": "-csearch_path=coffee,public"},
 )

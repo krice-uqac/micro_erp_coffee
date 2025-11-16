@@ -24,6 +24,7 @@ SessionLocal = sessionmaker(
     future=True,
 )
 
+
 @contextmanager
 def get_session() -> Generator[Session, None, None]:
     session: Session = SessionLocal()

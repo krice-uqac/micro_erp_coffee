@@ -8,6 +8,7 @@ from app.db import get_session
 from app.models import Inventory, InventoryMovement
 from app.cache import invalidate_inventory_cache
 
+
 def _apply_issue(
     session,
     ing_id: str,
@@ -46,7 +47,7 @@ def _apply_issue(
     movement = InventoryMovement(
         ing_id=ing_id,
         move_type="ISSUE",
-        quantity=-quantity,           # record outflow as negative quantity
+        quantity=-quantity,  # record outflow as negative quantity
         unit_cost=unit_cost,
         ext_cost=-ext_cost,
         ref_type=ref_type or "ORDER",
@@ -148,7 +149,8 @@ def receive_stock(payload: Dict[str, Any]):
     # Invalidate cache outside transaction
     for ing_id in affected_ing_ids:
         invalidate_inventory_cache(ing_id)
-        
+
+
 @celery_app.task(name="app.tasks.inventory_tasks.reserve_stock")
 def reserve_stock(payload: Dict[str, Any]):
     """
@@ -188,4 +190,3 @@ def reserve_stock(payload: Dict[str, Any]):
 
     for ing_id in affected_ing_ids:
         invalidate_inventory_cache(ing_id)
-
