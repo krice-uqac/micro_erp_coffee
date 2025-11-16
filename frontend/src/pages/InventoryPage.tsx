@@ -1,5 +1,4 @@
 // frontend/src/pages/InventoryPage.tsx
-import AppLayout from "../components/layout/AppLayout";
 import InventoryTable from "../components/inventory/InventoryTable";
 import { useInventory } from "../hooks/useInventory";
 import { LoadingSpinner } from "../components/common/LoadingSpinner";
