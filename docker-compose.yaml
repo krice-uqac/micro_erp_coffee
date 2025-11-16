@@ -1,0 +1,139 @@
+version: "3.9"
+
+services:
+  # ---------- POSTGRES DB ----------
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    env_file:
+      - .env                      # should define PGDATABASE, PGUSER, PGPASSWORD
+    environment:
+      POSTGRES_DB: ${PGDATABASE}
+      POSTGRES_USER: ${PGUSER}
+      POSTGRES_PASSWORD: ${PGPASSWORD}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # 01_schema.sql, 02_data_seed.sql, 99_postload_indexes.sql
+      - ./data:/csv:ro                             # CSV data for seeding
+    ports:
+      - "5432:5432"
+
+  # ---------- REDIS (broker + cache) ----------
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  # ---------- INVENTORY FASTAPI ----------
+  inventory-api:
+    build: ./services/inventory
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SERVICE_NAME: inventory
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE}
+      PGUSER: ${PGUSER}
+      PGPASSWORD: ${PGPASSWORD}
+      REDIS_CACHE_URL: redis://redis:6379/2
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - db
+      - redis
+    ports:
+      - "8002:8000"   # http://localhost:8002 for the inventory service
+    command: >
+      uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000
+
+  # ---------- INVENTORY CELERY WORKER ----------
+  inventory-worker:
+    build: ./services/inventory
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SERVICE_NAME: inventory
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE}
+      PGUSER: ${PGUSER}
+      PGPASSWORD: ${PGPASSWORD}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - db
+      - redis
+    command: >
+      celery -A app.celery_app
+      worker
+      -Q inventory
+      --concurrency=1
+      --prefetch-multiplier=1
+      -l info
+
+  # ---------- ORDERS FASTAPI ----------
+  orders-api:
+    build: ./services/orders
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SERVICE_NAME: orders
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE}
+      PGUSER: ${PGUSER}
+      PGPASSWORD: ${PGPASSWORD}
+      REDIS_CACHE_URL: redis://redis:6379/3
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      INVENTORY_API_URL: http://inventory-api:8000
+    depends_on:
+      - db
+      - redis
+    ports:
+      - "8003:8000"       # Orders API at http://localhost:8003
+    command: >
+      uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8000
+
+  orders-worker:
+    build: ./services/orders
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SERVICE_NAME: orders
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE}
+      PGUSER: ${PGUSER}
+      PGPASSWORD: ${PGPASSWORD}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      INVENTORY_API_URL: http://inventory-api:8000
+    depends_on:
+      - db
+      - redis
+    command: >
+      celery -A app.celery_app:celery_app
+      worker
+      -Q orders
+      --concurrency=1
+      --prefetch-multiplier=1
+      -l info
+
+
+volumes:
+  db_data:
+  redis_data:
