@@ -14,19 +14,6 @@ from sqlalchemy.orm import relationship
 
 from .db import Base
 
-
-# ────────────────────────────────────────────────
-# SUPPLIER
-# ────────────────────────────────────────────────
-class Supplier(Base):
-    __tablename__ = "suppliers"
-
-    supplier_id = Column(String(10), primary_key=True)
-    sup_name = Column(String(100), nullable=False)
-    contact_name = Column(String(100))
-    contact_email = Column(String(120))
-    phone = Column(String(40))
-
 # ────────────────────────────────────────────────
 # INVENTORY
 # ────────────────────────────────────────────────
@@ -61,48 +48,4 @@ class InventoryMovement(Base):
         DateTime(timezone=True), default=datetime.utcnow, nullable=False
     )
 
-    ingredient = relationship("Ingredient")
-
-
-# ────────────────────────────────────────────────
-# PURCHASE ORDER
-# ────────────────────────────────────────────────
-class PurchaseOrder(Base):
-    __tablename__ = "purchase_orders"
-
-    po_id = Column(String(12), primary_key=True)
-    supplier_id = Column(
-        String(10),
-        ForeignKey("suppliers.supplier_id", onupdate="CASCADE"),
-        nullable=False,
-    )
-    status = Column(String(16), nullable=False)  # OPEN, CLOSED, CANCELLED
-    currency = Column(String(3), nullable=False)
-    created_at = Column(
-        DateTime(timezone=True), default=datetime.utcnow, nullable=False
-    )
-
-    supplier = relationship("Supplier")
-    lines = relationship("PurchaseOrderLine", back_populates="purchase_order")
-
-
-# ────────────────────────────────────────────────
-# PURCHASE ORDER LINES
-# ────────────────────────────────────────────────
-class PurchaseOrderLine(Base):
-    __tablename__ = "purchase_order_lines"
-
-    po_id = Column(
-        String(12),
-        ForeignKey("purchase_orders.po_id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    line_no = Column(Integer, primary_key=True)
-    ing_id = Column(
-        String(16), ForeignKey("ingredients.ing_id", onupdate="CASCADE"), nullable=False
-    )
-    qty_ordered = Column(Integer, nullable=False)
-    unit_cost = Column(Numeric(12, 4), nullable=False)
-
-    purchase_order = relationship("PurchaseOrder", back_populates="lines")
     ingredient = relationship("Ingredient")

@@ -140,3 +140,20 @@ CREATE TABLE IF NOT EXISTS rota (
 
 CREATE INDEX IF NOT EXISTS idx_po_status ON purchase_orders(status);
 CREATE INDEX IF NOT EXISTS idx_mov_ing_time ON inventory_movements(ing_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS order_cogs (
+  row_id       BIGSERIAL PRIMARY KEY,
+  order_id     VARCHAR(32) NOT NULL,
+  total_cogs   NUMERIC(14, 4) NOT NULL,
+  currency     VARCHAR(3) NOT NULL DEFAULT 'CAD',
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS order_cogs_lines (
+  row_id       BIGSERIAL PRIMARY KEY,
+  order_id     VARCHAR(32) NOT NULL,
+  ing_id       VARCHAR(16) NOT NULL,
+  quantity     INTEGER NOT NULL,
+  unit_cost    NUMERIC(12, 4) NOT NULL,
+  ext_cost     NUMERIC(14, 4) NOT NULL
+);

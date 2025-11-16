@@ -16,9 +16,14 @@ class Settings(BaseModel):
     celery_result_backend: str = os.getenv(
         "CELERY_RESULT_BACKEND", "redis://redis:6379/1"
     )
+    
     catalog_api_url: str = os.getenv(
         "CATALOG_API_URL",
         "http://catalog-api:8000",
+    )
+    finance_api_url: str = os.getenv(
+        "FINANCE_API_URL",
+        "http://finance-api:8000",
     )
 
     @property

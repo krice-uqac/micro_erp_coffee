@@ -7,6 +7,7 @@ from app.celery_app import celery_app
 from app.db import get_session
 from app.models import Inventory, InventoryMovement
 from app.cache import invalidate_inventory_cache
+from app.finance_client import send_cogs, FinanceError
 
 
 def _apply_issue(
@@ -15,12 +16,10 @@ def _apply_issue(
     quantity: int,
     ref_type: str | None = None,
     ref_id: str | None = None,
-):
+) -> Dict[str, Any]:
     """
-    Apply a stock issue (reservation/consumption):
-    - lock inventory row
-    - decrease quantity (no avg_unit_cost change)
-    - insert inventory movement with move_type='ISSUE'
+    Decrease inventory and insert ISSUE movement.
+    Returns a dict suitable for COGS calculation.
     """
     inv = session.execute(
         select(Inventory).where(Inventory.ing_id == ing_id).with_for_update()
@@ -33,10 +32,8 @@ def _apply_issue(
         inv.quantity = 0
 
     if inv.quantity < quantity:
-        # In a real system you might allow negative or mark backorder
         raise ValueError(
-            f"Insufficient stock for ing_id={ing_id}: "
-            f"have {inv.quantity}, need {quantity}"
+            f"Insufficient stock for ing_id={ing_id}: have {inv.quantity}, need {quantity}"
         )
 
     inv.quantity -= quantity
@@ -47,13 +44,20 @@ def _apply_issue(
     movement = InventoryMovement(
         ing_id=ing_id,
         move_type="ISSUE",
-        quantity=-quantity,  # record outflow as negative quantity
+        quantity=-quantity,
         unit_cost=unit_cost,
         ext_cost=-ext_cost,
         ref_type=ref_type or "ORDER",
         ref_id=ref_id,
     )
     session.add(movement)
+
+    return {
+        "ing_id": ing_id,
+        "quantity": quantity,
+        "unit_cost": unit_cost,
+        "ext_cost": ext_cost,
+    }
 
 
 def _apply_receipt(
@@ -163,12 +167,13 @@ def reserve_stock(payload: Dict[str, Any]):
       ]
     }
     """
-    from app.db import get_session  # local import for Celery friendliness
+    from app.db import get_session
 
     order_id = payload["order_id"]
     lines: List[Dict[str, Any]] = payload["lines"]
 
     affected_ing_ids: set[str] = set()
+    cogs_lines: List[Dict[str, Any]] = []
 
     with get_session() as session:
         for line in lines:
@@ -177,7 +182,7 @@ def reserve_stock(payload: Dict[str, Any]):
             ref_type = line.get("ref_type") or "ORDER"
             ref_id = line.get("ref_id") or order_id
 
-            _apply_issue(
+            cogs_line = _apply_issue(
                 session=session,
                 ing_id=ing_id,
                 quantity=quantity,
@@ -185,8 +190,17 @@ def reserve_stock(payload: Dict[str, Any]):
                 ref_id=ref_id,
             )
             affected_ing_ids.add(ing_id)
+            cogs_lines.append(cogs_line)
 
         # commit via context manager
 
     for ing_id in affected_ing_ids:
         invalidate_inventory_cache(ing_id)
+
+    # send COGS to Finance
+    try:
+        send_cogs(order_id=order_id, lines=cogs_lines, currency="CAD")
+    except FinanceError as exc:
+        # For now, we just let it raise so Celery logs it; you might later
+        # make this non-fatal and add retries / dead-letter handling.
+        raise exc
