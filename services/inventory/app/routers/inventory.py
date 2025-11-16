@@ -14,44 +14,37 @@ from app.catalog_client import get_ingredient, CatalogError
 router = APIRouter()
 
 
-@router.get("/{ing_id}", response_model=InventoryRead)
-def get_inventory(ing_id: str):
-    # Cache first
-    cached = get_inventory_from_cache(ing_id)
+@router.get("/{inv_id}", response_model=InventoryRead)
+def get_inventory(inv_id: str):
+    """
+    Return a single inventory row by inv_id (e.g. INV001).
+    Only returns inventory-specific data:
+      - inv_id
+      - ing_id
+      - quantity
+      - avg_unit_cost
+    If UI needs ingredient details, it must call Catalog service
+    separately using ing_id.
+    """
+    cached = get_inventory_from_cache(inv_id)
     if cached:
         return InventoryRead.model_validate(cached)
 
     with get_session() as session:
         inv = session.execute(
-            select(Inventory).where(Inventory.ing_id == ing_id)
+            select(Inventory).where(Inventory.inv_id == inv_id)
         ).scalar_one_or_none()
 
         if inv is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"No inventory record for ing_id={ing_id}",
+                detail=f"No inventory record for inv_id={inv_id}",
             )
 
-        # Get ingredient metadata from Catalog
-        try:
-            ing_meta = get_ingredient(ing_id)
-        except CatalogError:
-            ing_name = ing_id  # fallback
-        else:
-            if not ing_meta:
-                ing_name = ing_id
-            else:
-                ing_name = ing_meta["ing_name"]
+        result = InventoryRead.model_validate(inv)
 
-        result = InventoryRead(
-            ing_id=inv.ing_id,
-            ing_name=ing_name,
-            quantity=inv.quantity,
-            avg_unit_cost=inv.avg_unit_cost,
-        )
-
-        set_inventory_cache(ing_id, result.model_dump())
-        return result
+    set_inventory_cache(inv_id, result.model_dump())
+    return result
 
 
 @router.post("/receive", status_code=status.HTTP_202_ACCEPTED)
