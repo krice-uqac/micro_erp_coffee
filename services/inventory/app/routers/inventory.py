@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, status, Query
 from sqlalchemy import select, join
 
 from app.db import get_session
@@ -9,9 +9,36 @@ from app.cache import (
     set_inventory_cache,
 )
 from app.celery_app import celery_app
-from app.catalog_client import get_ingredient, CatalogError
 
 router = APIRouter()
+
+@router.get("/", response_model=list[InventoryRead])
+def list_inventory(
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0)
+):
+    """
+    List inventory rows, paginated.
+
+    Returns only inventory-specific fields:
+      - inv_id
+      - ing_id
+      - quantity
+      - avg_unit_cost
+
+    If the UI needs ingredient details (name, meas, etc.),
+    it should call the Catalog service using ing_id.
+    """
+    with get_session() as session:
+        stmt = (
+            select(Inventory)
+            .order_by(Inventory.inv_id)
+            .limit(limit)
+            .offset(offset)
+        )
+        rows = session.execute(stmt).scalars().all()
+    
+    return [InventoryRead.model_validate(row) for row in rows]
 
 
 @router.get("/{inv_id}", response_model=InventoryRead)

@@ -9,7 +9,6 @@ celery_app = Celery(
     backend=settings.celery_result_backend,
     include=[
         "app.tasks.inventory_tasks",
-        "app.tasks.purchase_tasks",
     ],
 )
 

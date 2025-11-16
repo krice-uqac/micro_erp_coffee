@@ -1,1 +1,1 @@
-from . import inventory, purchase_orders
+from . import inventory

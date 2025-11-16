@@ -22,12 +22,10 @@ class Inventory(Base):
 
     inv_id = Column(String(16), primary_key=True)  # usually = ing_id
     ing_id = Column(
-        String(16), ForeignKey("ingredients.ing_id", onupdate="CASCADE"), nullable=False
+        String(16), nullable=False
     )
     quantity = Column(Integer, nullable=False)
     avg_unit_cost = Column(Numeric(12, 4))  # weighted average
-
-    ingredient = relationship("Ingredient")
 
 
 # ────────────────────────────────────────────────
@@ -37,7 +35,7 @@ class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
 
     move_id = Column(BigInteger, primary_key=True, autoincrement=True)
-    ing_id = Column(String(16), ForeignKey("ingredients.ing_id"), nullable=False)
+    ing_id = Column(String(16), nullable=False)
     move_type = Column(String(16))  # e.g. RECEIPT, ISSUE, ADJUST
     quantity = Column(Integer, nullable=False)
     unit_cost = Column(Numeric(12, 4))
@@ -47,5 +45,3 @@ class InventoryMovement(Base):
     created_at = Column(
         DateTime(timezone=True), default=datetime.utcnow, nullable=False
     )
-
-    ingredient = relationship("Ingredient")
