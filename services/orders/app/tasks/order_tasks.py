@@ -102,7 +102,9 @@ def place_order(payload: Dict[str, Any]):
             ing_id = r["ing_id"]
             per_item_qty = int(r["quantity"])
             total_for_line = qty_items * per_item_qty
-            ingredient_totals[ing_id] = ingredient_totals.get(ing_id, 0) + total_for_line
+            ingredient_totals[ing_id] = (
+                ingredient_totals.get(ing_id, 0) + total_for_line
+            )
 
     ingredient_lines = [
         {"ing_id": ing_id, "quantity": qty}
@@ -141,4 +143,3 @@ def place_order(payload: Dict[str, Any]):
                 .values(status="CONFIRMED")
             )
         invalidate_order_cache(order_id)
-

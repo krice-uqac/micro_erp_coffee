@@ -28,7 +28,7 @@ class IngredientRead(BaseModel):
 class RecipeRowRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    recipe_id: str   # sku
+    recipe_id: str  # sku
     ing_id: str
     quantity: int
 

@@ -14,6 +14,7 @@ from sqlalchemy.orm import relationship
 
 from .db import Base
 
+
 # ────────────────────────────────────────────────
 # INVENTORY
 # ────────────────────────────────────────────────
@@ -21,9 +22,7 @@ class Inventory(Base):
     __tablename__ = "inventory"
 
     inv_id = Column(String(16), primary_key=True)  # usually = ing_id
-    ing_id = Column(
-        String(16), nullable=False
-    )
+    ing_id = Column(String(16), nullable=False)
     quantity = Column(Integer, nullable=False)
     avg_unit_cost = Column(Numeric(12, 4))  # weighted average
 

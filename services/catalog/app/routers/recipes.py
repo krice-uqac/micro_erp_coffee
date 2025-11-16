@@ -15,9 +15,7 @@ def get_recipes_batch(req: RecipesBatchRequest):
 
     with get_session() as session:
         rows = (
-            session.execute(
-                select(Recipe).where(Recipe.recipe_id.in_(req.skus))
-            )
+            session.execute(select(Recipe).where(Recipe.recipe_id.in_(req.skus)))
             .scalars()
             .all()
         )

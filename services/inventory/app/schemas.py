@@ -34,4 +34,3 @@ class ReserveLine(BaseModel):
 class ReserveRequest(BaseModel):
     order_id: str
     lines: List[ReserveLine]
-

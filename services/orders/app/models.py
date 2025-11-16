@@ -29,6 +29,3 @@ class Order(Base):
     status = Column(String(32), nullable=False, default="PENDING")
 
     # optional relationship if you want: item = relationship("Item")
-
-
-

@@ -12,10 +12,10 @@ from app.celery_app import celery_app
 
 router = APIRouter()
 
+
 @router.get("/", response_model=list[InventoryRead])
 def list_inventory(
-    limit: int = Query(100, ge=1, le=1000),
-    offset: int = Query(0, ge=0)
+    limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)
 ):
     """
     List inventory rows, paginated.
@@ -30,14 +30,9 @@ def list_inventory(
     it should call the Catalog service using ing_id.
     """
     with get_session() as session:
-        stmt = (
-            select(Inventory)
-            .order_by(Inventory.inv_id)
-            .limit(limit)
-            .offset(offset)
-        )
+        stmt = select(Inventory).order_by(Inventory.inv_id).limit(limit).offset(offset)
         rows = session.execute(stmt).scalars().all()
-    
+
     return [InventoryRead.model_validate(row) for row in rows]
 
 

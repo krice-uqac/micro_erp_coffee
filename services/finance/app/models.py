@@ -11,7 +11,9 @@ class OrderCogs(Base):
     order_id = Column(String(32), nullable=False, index=True)
     total_cogs = Column(Numeric(14, 4), nullable=False)
     currency = Column(String(3), nullable=False, default="CAD")
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=datetime.utcnow, nullable=False
+    )
 
 
 class OrderCogsLine(Base):

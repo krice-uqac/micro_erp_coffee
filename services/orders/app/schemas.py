@@ -3,6 +3,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+
 class OrderLineIn(BaseModel):
     item_id: str
     quantity: int = Field(..., gt=0)

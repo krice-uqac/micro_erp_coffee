@@ -8,7 +8,9 @@ class FinanceError(Exception):
     pass
 
 
-def send_cogs(order_id: str, lines: List[Dict[str, Any]], currency: str = "CAD") -> None:
+def send_cogs(
+    order_id: str, lines: List[Dict[str, Any]], currency: str = "CAD"
+) -> None:
     url = f"{settings.finance_api_url}/finance/cogs"
     payload = {
         "order_id": order_id,
@@ -30,6 +32,4 @@ def send_cogs(order_id: str, lines: List[Dict[str, Any]], currency: str = "CAD")
         raise FinanceError(f"Error calling finance service: {exc}") from exc
 
     if resp.status_code >= 400:
-        raise FinanceError(
-            f"Finance service returned {resp.status_code}: {resp.text}"
-        )
+        raise FinanceError(f"Finance service returned {resp.status_code}: {resp.text}")

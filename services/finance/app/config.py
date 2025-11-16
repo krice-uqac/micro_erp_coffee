@@ -13,7 +13,9 @@ class Settings(BaseModel):
 
     redis_cache_url: str = os.getenv("REDIS_CACHE_URL", "redis://redis:6379/6")
     celery_broker_url: str = os.getenv("CELERY_BROKER_URL", "redis://redis:6379/0")
-    celery_result_backend: str = os.getenv("CELERY_RESULT_BACKEND", "redis://redis:6379/1")
+    celery_result_backend: str = os.getenv(
+        "CELERY_RESULT_BACKEND", "redis://redis:6379/1"
+    )
 
     @property
     def database_url(self) -> str:

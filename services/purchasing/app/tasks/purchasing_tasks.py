@@ -19,12 +19,11 @@ def create_purchase_order(payload: Dict[str, Any]):
         return
 
     with get_session() as session:
-        exists = (
-            session.execute(
-                select(func.count()).select_from(PurchaseOrder).where(PurchaseOrder.po_id == po_id)
-            )
-            .scalar_one()
-        )
+        exists = session.execute(
+            select(func.count())
+            .select_from(PurchaseOrder)
+            .where(PurchaseOrder.po_id == po_id)
+        ).scalar_one()
         if exists:
             return  # idempotent / ignore duplicates
 

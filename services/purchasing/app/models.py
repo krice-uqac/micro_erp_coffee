@@ -19,9 +19,11 @@ class PurchaseOrder(Base):
 
     po_id = Column(String(12), primary_key=True)
     supplier_id = Column(String(10), nullable=False)
-    status = Column(String(16), nullable=False)   # OPEN, RECEIVED, CANCELLED
+    status = Column(String(16), nullable=False)  # OPEN, RECEIVED, CANCELLED
     currency = Column(String(3), nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=datetime.utcnow, nullable=False
+    )
 
 
 class PurchaseOrderLine(Base):
